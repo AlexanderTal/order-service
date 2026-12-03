@@ -9,6 +9,8 @@ import (
 	"sync"
 	"syscall"
 
+	ccatalog "github.com/AlexanderTal/order-service/internal/app/client/catalog"
+	cgrpc "github.com/AlexanderTal/order-service/internal/app/client/catalog/grpc"
 	"github.com/AlexanderTal/order-service/internal/app/config"
 	rhandler "github.com/AlexanderTal/order-service/internal/app/handler/http"
 	rhealth "github.com/AlexanderTal/order-service/internal/app/handler/http/health"
@@ -22,6 +24,7 @@ import (
 	sorder "github.com/AlexanderTal/order-service/internal/app/service/order"
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v2"
+	"google.golang.org/grpc"
 )
 
 type Builder struct {
@@ -43,6 +46,9 @@ type Builder struct {
 	orderHandler  rhandler.Order
 
 	processors []processor.Processor
+
+	catalogV1Client ccatalog.Client
+	catalogGrpcConn *grpc.ClientConn
 }
 
 func NewBuilder(cCtx *cli.Context) *Builder {
@@ -90,6 +96,12 @@ func (b *Builder) Run() {
 
 	b.wg.Wait()
 
+	if b.catalogGrpcConn != nil {
+		if err := b.catalogGrpcConn.Close(); err != nil {
+			log.Error().Err(err).Msg("failed to close grpc connection")
+		}
+	}
+
 	if b.connPostgres != nil {
 		if err := b.connPostgres.Close(); err != nil {
 			log.Error().Err(err).Msg("failed to close database connection")
@@ -122,14 +134,31 @@ func (b *Builder) BuildRepoOrder() {
 	}, b.connPostgres)
 }
 
+func (b *Builder) BuildClientGrpcCatalogV1() {
+	b.exec(func(b *Builder) {
+		client, conn, err := cgrpc.NewClient(b.cfg.Client.Catalog.GrpcAddress)
+		if err != nil {
+			b.err = err
+			return
+		}
+		b.catalogV1Client = client
+		b.catalogGrpcConn = conn
+
+		if err := client.Ping(b.ctx); err != nil {
+			b.err = err
+			return
+		}
+	})
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 ///// SERVICES /////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
 
 func (b *Builder) BuildServiceOrder() {
 	b.exec(func(b *Builder) {
-		b.orderService = sorder.NewService(b.orderRepo)
-	}, b.orderRepo)
+		b.orderService = sorder.NewService(b.orderRepo, b.catalogV1Client)
+	}, b.orderRepo, b.catalogV1Client)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
