@@ -49,11 +49,15 @@ func (m *middleware) Callback(c *gin.Context) {
 		event = m.log.Debug()
 	}
 
-	event.
-		Ctx(c.Request.Context()).
+	event.Ctx(c.Request.Context()).
 		Dur("exec_time", duration).
-		Str("client_ip", c.ClientIP()).
-		Msg(sb.String())
+		Str("client_ip", c.ClientIP())
+
+	if status := httph.ErrorGetStatusCode(c.Request); status > 0 {
+		event.Int("http_status_code", status)
+	}
+
+	event.Msg(sb.String())
 }
 
 func NewMiddleware(opts ...Option) gin.HandlerFunc {
