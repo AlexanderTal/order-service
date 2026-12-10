@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/AlexanderTal/order-service/internal/app/config/section"
+	"github.com/AlexanderTal/order-service/internal/app/constant"
+	msentry "github.com/AlexanderTal/order-service/internal/app/monitor/sentry"
 	"github.com/joho/godotenv"
 	"github.com/kelseyhightower/envconfig"
 	"github.com/rs/zerolog"
@@ -63,6 +65,19 @@ func Load(args LoadArgs) {
 		log.Warn().Str("log_level", Root.Monitor.LogLevel).Msg("invalid log level, defaulting to info")
 	}
 
-	log.Logger = logger.Level(level)
+	if args.Output == nil {
+		args.Output = os.Stdout
+	}
+
+	w, ok := msentry.Init(Root.Monitor.Sentry, msentry.Options{
+		ServiceName: constant.AppName,
+		Environment: Root.Monitor.Environment,
+		Release:     constant.Version,
+	})
+	if ok {
+		args.Output = zerolog.MultiLevelWriter(args.Output, w)
+	}
+
+	log.Logger = createLogger(args).Level(level)
 	log.Info().Str("log_level", level.String()).Msg("Logger re-initialized with config level")
 }
