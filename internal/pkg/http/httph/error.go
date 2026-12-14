@@ -3,6 +3,8 @@ package httph
 import (
 	"context"
 	"net/http"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 type contextKeyError struct{}
@@ -19,6 +21,10 @@ func errorPrepare(ctx context.Context) context.Context {
 func errorApply(ctx context.Context, err error) {
 	if v, ok := ctx.Value(contextKeyError{}).(*contextValueError); ok && v != nil {
 		v.err = err
+	}
+
+	if err != nil {
+		trace.SpanFromContext(ctx).RecordError(err)
 	}
 }
 

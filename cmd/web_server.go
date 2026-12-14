@@ -25,6 +25,7 @@ func cmdWebServer(cCtx *cli.Context) error {
 	b := builder.NewBuilder(cCtx)
 
 	b.BuildConfig()
+	b.BuildMonitorOpenTelemetry()
 	b.BuildRepoConnPostgres()
 	b.BuildRepoOrder()
 	b.BuildClientGrpcCatalogV1()

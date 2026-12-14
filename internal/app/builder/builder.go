@@ -12,11 +12,13 @@ import (
 	ccatalog "github.com/AlexanderTal/order-service/internal/app/client/catalog"
 	cgrpc "github.com/AlexanderTal/order-service/internal/app/client/catalog/grpc"
 	"github.com/AlexanderTal/order-service/internal/app/config"
+	"github.com/AlexanderTal/order-service/internal/app/constant"
 	rhandler "github.com/AlexanderTal/order-service/internal/app/handler/http"
 	rhealth "github.com/AlexanderTal/order-service/internal/app/handler/http/health"
 	horder "github.com/AlexanderTal/order-service/internal/app/handler/http/order"
 	"github.com/AlexanderTal/order-service/internal/app/processor"
 	rprocessor "github.com/AlexanderTal/order-service/internal/app/processor/http"
+	mmonitor "github.com/AlexanderTal/order-service/internal/app/processor/monitor"
 	"github.com/AlexanderTal/order-service/internal/app/repository"
 	rcpostgres "github.com/AlexanderTal/order-service/internal/app/repository/conn/postgres"
 	porder "github.com/AlexanderTal/order-service/internal/app/repository/order"
@@ -45,7 +47,8 @@ type Builder struct {
 	healthHandler rhandler.Health
 	orderHandler  rhandler.Order
 
-	processors []processor.Processor
+	processors      []processor.Processor
+	otelServiceName string
 
 	catalogV1Client ccatalog.Client
 	catalogGrpcConn *grpc.ClientConn
@@ -74,6 +77,24 @@ func NewBuilder(cCtx *cli.Context) *Builder {
 func (b *Builder) BuildConfig() {
 	b.exec(func(b *Builder) {
 		b.buildConfig()
+	})
+}
+
+func (b *Builder) BuildMonitorOpenTelemetry() {
+	cfg := b.cfg.Monitor.OpenTelemetry
+	if !cfg.Enabled {
+		log.Warn().Msg("OpenTelemetry is disabled by config")
+		return
+	}
+
+	b.exec(func(b *Builder) {
+		proc, err := mmonitor.NewOpenTelemetryController(b.ctx, b.cfg.Monitor.Environment, cfg)
+		if err != nil {
+			b.err = fmt.Errorf("init OpenTelemetry: %w", err)
+			return
+		}
+		b.processors = append(b.processors, proc)
+		b.otelServiceName = constant.AppName
 	})
 }
 
@@ -178,6 +199,7 @@ func (b *Builder) BuildHandlerOrder() {
 func (b *Builder) BuildProcHttp() {
 	b.exec(func(b *Builder) {
 		proc := rprocessor.NewHTTP(
+			b.otelServiceName,
 			b.healthHandler, b.orderHandler,
 			b.cfg.Processor.WebServer,
 		)
