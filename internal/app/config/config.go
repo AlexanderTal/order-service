@@ -8,6 +8,7 @@ import (
 	"github.com/AlexanderTal/order-service/internal/app/config/section"
 	"github.com/AlexanderTal/order-service/internal/app/constant"
 	msentry "github.com/AlexanderTal/order-service/internal/app/monitor/sentry"
+	mtracelog "github.com/AlexanderTal/order-service/internal/app/monitor/tracelog"
 	"github.com/joho/godotenv"
 	"github.com/kelseyhightower/envconfig"
 	"github.com/rs/zerolog"
@@ -37,9 +38,12 @@ func createLogger(args LoadArgs) zerolog.Logger {
 	var logger zerolog.Logger
 	if args.EnableSimpleLog {
 		logger = zerolog.New(zerolog.ConsoleWriter{Out: out, TimeFormat: time.RFC3339}).
+			Hook(mtracelog.Hook{}).
 			With().Timestamp().Logger()
 	} else {
-		logger = zerolog.New(out).With().Timestamp().Logger()
+		logger = zerolog.New(out).
+			Hook(mtracelog.Hook{}).
+			With().Timestamp().Logger()
 	}
 
 	return logger

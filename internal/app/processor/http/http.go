@@ -42,7 +42,10 @@ func NewHTTP(
 		))
 	}
 
-	router.Use(adaptRequestMiddleware(httph.NewErrorMiddleware()))
+	router.Use(func(c *gin.Context) {
+		c.Request = httph.ErrorPrepare(c.Request)
+		c.Next()
+	})
 	router.Use(mzerolog.NewMiddleware(mzerolog.WithSkipper(util.IsFilteredHttpRoute)))
 	router.Use(gin.Recovery())
 
@@ -85,14 +88,4 @@ func (p *httpProc) StartAsync(ctx context.Context, wg *sync.WaitGroup) {
 
 func (p *httpProc) serve(l net.Listener) {
 	_ = p.server.Serve(l)
-}
-
-func adaptRequestMiddleware(m httph.Middleware) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			c.Request = r
-			c.Next()
-		})
-		m(inner).ServeHTTP(c.Writer, c.Request)
-	}
 }

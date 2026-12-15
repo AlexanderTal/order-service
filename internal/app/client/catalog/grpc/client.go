@@ -6,6 +6,7 @@ import (
 	ccatalog "github.com/AlexanderTal/order-service/internal/app/client/catalog"
 	"github.com/AlexanderTal/order-service/internal/app/entity"
 	catalogv1 "github.com/AlexanderTal/order-service/internal/pkg/grpc/gen/catalog/v1"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -19,7 +20,11 @@ type client struct {
 }
 
 func NewClient(address string) (ccatalog.Client, *grpc.ClientConn, error) {
-	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(
+		address,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+	)
 	if err != nil {
 		return nil, nil, err
 	}
