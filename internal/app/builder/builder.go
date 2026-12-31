@@ -13,6 +13,7 @@ import (
 	cgrpc "github.com/AlexanderTal/order-service/internal/app/client/catalog/grpc"
 	"github.com/AlexanderTal/order-service/internal/app/config"
 	"github.com/AlexanderTal/order-service/internal/app/constant"
+	"github.com/AlexanderTal/order-service/internal/app/entity"
 	rhandler "github.com/AlexanderTal/order-service/internal/app/handler/http"
 	rhealth "github.com/AlexanderTal/order-service/internal/app/handler/http/health"
 	horder "github.com/AlexanderTal/order-service/internal/app/handler/http/order"
@@ -24,6 +25,8 @@ import (
 	porder "github.com/AlexanderTal/order-service/internal/app/repository/order"
 	"github.com/AlexanderTal/order-service/internal/app/service"
 	sorder "github.com/AlexanderTal/order-service/internal/app/service/order"
+	"github.com/AlexanderTal/order-service/internal/pkg/broker"
+	"github.com/AlexanderTal/order-service/internal/pkg/broker/codec"
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v2"
 	"google.golang.org/grpc"
@@ -52,6 +55,9 @@ type Builder struct {
 
 	catalogV1Client ccatalog.Client
 	catalogGrpcConn *grpc.ClientConn
+
+	kafkaClient     *broker.KafkaClient
+	busOrderCreated broker.Bus[entity.EventOrderCreated]
 }
 
 func NewBuilder(cCtx *cli.Context) *Builder {
@@ -173,13 +179,57 @@ func (b *Builder) BuildClientGrpcCatalogV1() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+///// BROKER ///////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////
+
+func (b *Builder) BuildBrokerKafka() {
+	b.exec(func(b *Builder) {
+		cfg := b.cfg.Broker.Kafka
+
+		kafkaClient, err := broker.NewKafkaClient(broker.KafkaConfig{
+			Addresses:     cfg.Addresses,
+			ConsumerGroup: cfg.ConsumerGroup,
+			ClientID:      cfg.ClientID,
+		})
+		if err != nil {
+			b.err = fmt.Errorf("init kafka client: %w", err)
+			return
+		}
+		b.kafkaClient = kafkaClient
+
+		topic := cfg.ModelOrder.Created.Topic
+		group := broker.Coalesce(cfg.ModelOrder.Created.ConsumerGroup, cfg.ConsumerGroup)
+
+		bus, err := broker.NewBus[entity.EventOrderCreated](
+			kafkaClient,
+			codec.NewCodecJson[entity.EventOrderCreated](),
+			topic,
+			group,
+		)
+		if err != nil {
+			b.err = fmt.Errorf("init order created bus: %w", err)
+			return
+		}
+		b.busOrderCreated = bus
+
+		b.processors = append(b.processors, processor.ProcessorFunc(func(ctx context.Context, wg *sync.WaitGroup) {
+			processor.WatchForShutdown(ctx, wg, processor.CloserFunc(b.kafkaClient.Close))
+		}))
+	})
+}
+
+////////////////////////////////////////////////////////////////////////////////
 ///// SERVICES /////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
 
 func (b *Builder) BuildServiceOrder() {
 	b.exec(func(b *Builder) {
-		b.orderService = sorder.NewService(b.orderRepo, b.catalogV1Client)
-	}, b.orderRepo, b.catalogV1Client)
+		b.orderService = sorder.NewService(
+			b.orderRepo,
+			b.catalogV1Client,
+			b.busOrderCreated,
+		)
+	}, b.orderRepo, b.catalogV1Client, b.busOrderCreated)
 }
 
 ////////////////////////////////////////////////////////////////////////////////

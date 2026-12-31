@@ -3,7 +3,9 @@ package entity
 import (
 	"time"
 
+	"github.com/AlexanderTal/order-service/internal/pkg/broker"
 	"github.com/gofrs/uuid"
+	"github.com/rs/zerolog"
 )
 
 const (
@@ -12,15 +14,16 @@ const (
 )
 
 type Order struct {
-	ID         int64       `gorm:"column:id;autoIncrement;unique"`
-	GUID       uuid.UUID   `gorm:"column:guid;type:uuid;not null;primaryKey"`
-	UserGUID   *uuid.UUID  `gorm:"column:user_guid;type:uuid"`
-	TotalPrice int64       `gorm:"column:total_price;not null"`
-	Currency   string      `gorm:"column:currency;type:varchar(3);not null"`
-	Status     string      `gorm:"column:status;type:varchar(32);not null"`
-	CreatedAt  time.Time   `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt  time.Time   `gorm:"column:updated_at;autoUpdateTime"`
-	Items      []OrderItem `gorm:"foreignKey:OrderGUID;references:GUID"`
+	ID            int64       `gorm:"column:id;autoIncrement;unique"`
+	GUID          uuid.UUID   `gorm:"column:guid;type:uuid;not null;primaryKey"`
+	UserGUID      *uuid.UUID  `gorm:"column:user_guid;type:uuid"`
+	TotalPrice    int64       `gorm:"column:total_price"`
+	DeliveryPrice int64       `gorm:"column:delivery_price"`
+	Currency      string      `gorm:"column:currency;type:varchar(3)"`
+	Status        string      `gorm:"column:status;type:varchar(32);not null"`
+	CreatedAt     time.Time   `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt     time.Time   `gorm:"column:updated_at;autoUpdateTime"`
+	Items         []OrderItem `gorm:"foreignKey:OrderGUID;references:GUID"`
 }
 
 func (Order) TableName() string { return tableNameOrder }
@@ -63,35 +66,38 @@ type RequestOrderList struct {
 }
 
 type ResponseOrderCreate struct {
-	GUID       uuid.UUID           `json:"guid"`
-	UserGUID   *uuid.UUID          `json:"user_guid"`
-	TotalPrice int64               `json:"total_price"`
-	Currency   string              `json:"currency"`
-	Status     string              `json:"status"`
-	CreatedAt  time.Time           `json:"created_at"`
-	Items      []ResponseOrderItem `json:"items"`
+	GUID          uuid.UUID           `json:"guid"`
+	UserGUID      *uuid.UUID          `json:"user_guid"`
+	TotalPrice    int64               `json:"total_price"`
+	DeliveryPrice int64               `json:"delivery_price"`
+	Currency      string              `json:"currency"`
+	Status        string              `json:"status"`
+	CreatedAt     time.Time           `json:"created_at"`
+	Items         []ResponseOrderItem `json:"items"`
 }
 
 type ResponseOrderGet struct {
-	GUID       uuid.UUID           `json:"guid"`
-	UserGUID   *uuid.UUID          `json:"user_guid"`
-	TotalPrice int64               `json:"total_price"`
-	Currency   string              `json:"currency"`
-	Status     string              `json:"status"`
-	CreatedAt  time.Time           `json:"created_at"`
-	UpdatedAt  time.Time           `json:"updated_at"`
-	Items      []ResponseOrderItem `json:"items"`
+	GUID          uuid.UUID           `json:"guid"`
+	UserGUID      *uuid.UUID          `json:"user_guid"`
+	TotalPrice    int64               `json:"total_price"`
+	DeliveryPrice int64               `json:"delivery_price"`
+	Currency      string              `json:"currency"`
+	Status        string              `json:"status"`
+	CreatedAt     time.Time           `json:"created_at"`
+	UpdatedAt     time.Time           `json:"updated_at"`
+	Items         []ResponseOrderItem `json:"items"`
 }
 
 type ResponseOrderUpdate struct {
-	GUID       uuid.UUID           `json:"guid"`
-	UserGUID   *uuid.UUID          `json:"user_guid"`
-	TotalPrice int64               `json:"total_price"`
-	Currency   string              `json:"currency"`
-	Status     string              `json:"status"`
-	CreatedAt  time.Time           `json:"created_at"`
-	UpdatedAt  time.Time           `json:"updated_at"`
-	Items      []ResponseOrderItem `json:"items"`
+	GUID          uuid.UUID           `json:"guid"`
+	UserGUID      *uuid.UUID          `json:"user_guid"`
+	TotalPrice    int64               `json:"total_price"`
+	DeliveryPrice int64               `json:"delivery_price"`
+	Currency      string              `json:"currency"`
+	Status        string              `json:"status"`
+	CreatedAt     time.Time           `json:"created_at"`
+	UpdatedAt     time.Time           `json:"updated_at"`
+	Items         []ResponseOrderItem `json:"items"`
 }
 
 type ResponseOrderItem struct {
@@ -113,4 +119,59 @@ type ResponseOrderListItem struct {
 	Status     string     `json:"status"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+////////////////////////////////////////////////////////////////////////////////
+///// EVENT MODEL //////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////
+
+type EventOrderCreated struct {
+	OrderGUID  string                  `json:"order_guid"`
+	UserGUID   *string                 `json:"user_guid,omitempty"`
+	Currency   string                  `json:"currency"`
+	TotalPrice int64                   `json:"total_price"`
+	Items      []EventOrderCreatedItem `json:"items"`
+	CreatedAt  string                  `json:"created_at"`
+}
+
+type EventOrderCreatedItem struct {
+	ProductGUID string `json:"product_guid"`
+	Quantity    int    `json:"quantity"`
+	UnitPrice   int64  `json:"unit_price"`
+}
+
+func (e EventOrderCreated) EventId() string {
+	return e.OrderGUID
+}
+
+func (e EventOrderCreated) MarshalZerologObject(ev *zerolog.Event) {
+	ev.Str("order_guid", e.OrderGUID).
+		Str("currency", e.Currency).
+		Int64("total_price", e.TotalPrice).
+		Int("items_count", len(e.Items))
+}
+
+////////////////////////////////////////////////////////////////////////////////
+///// EVENT AUXILIARIES ////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////
+
+const (
+	BrokerHeaderKeyOrderEventType = "type"
+	BrokerHeaderKeyOrderEventID   = "event-id"
+
+	BrokerHeaderValueOrderCreated = "order.created"
+)
+
+func BrokerHeaderOrderCreatedType() broker.Header {
+	return broker.Header{
+		Key:   BrokerHeaderKeyOrderEventType,
+		Value: BrokerHeaderValueOrderCreated,
+	}
+}
+
+func BrokerHeaderOrderCreatedEventID() broker.Header {
+	return broker.Header{
+		Key:   BrokerHeaderKeyOrderEventID,
+		Value: uuid.Must(uuid.NewV4()).String(),
+	}
 }
